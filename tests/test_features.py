@@ -167,6 +167,23 @@ def test_05_share_window_mode(room):
     assert pump(lambda: sw.viewer.mode == "window" and not sw.blocker.active)
 
 
+def test_05b_follow_along_mode(room):
+    """Follow-along: side panel on top, keyboard free so students can repeat the steps."""
+    tw, sw = room.tw, room.sw
+    assert tw.cmb_mode.itemData(2) == "follow"
+    tw.cmb_mode.setCurrentIndex(2)
+    assert pump(lambda: sw.viewer.mode == "follow" and sw.viewer.isVisible())
+    assert not sw.blocker.active, "students must keep their keyboard in follow-along mode"
+    assert not sw.viewer.isFullScreen()
+    assert sw.viewer.windowFlags() & Qt.WindowStaysOnTopHint
+    avail = QApplication.primaryScreen().availableGeometry()
+    g = sw.viewer.geometry()
+    assert g.width() < avail.width() and g.right() >= avail.right() - 40, "panel should sit on the right"
+    assert sw.btn_show.isEnabled()
+    tw.cmb_mode.setCurrentIndex(1)
+    assert pump(lambda: sw.viewer.mode == "window")
+
+
 def test_06_freeze(room):
     tw = room.tw
     tw.set_paused(True)
@@ -285,6 +302,34 @@ def test_16_send_file(room):
     with open(got, "rb") as f:
         assert f.read() == payload
     os.remove(got)
+
+
+def test_16b_big_file_is_streamed_not_loaded(room):
+    """The teacher reads the file chunk by chunk from disk and closes it at the end."""
+    src = os.path.join(room.tmp, "stream_check.bin")
+    payload = os.urandom(C.FILE_CHUNK * 5 + 321)
+    with open(src, "wb") as f:
+        f.write(payload)
+    job = room.tw.server.send_file([room.seat], "stream_check.bin", src)
+    assert not hasattr(job, "data") and job.size == len(payload) and job.chunks == 6
+    assert pump(lambda: not room.seat.files and not room.sw.recv)
+    assert job.f is None, "file handle should be closed once every student has it"
+    got = os.path.join(room.sw.files_dir(), "stream_check.bin")
+    with open(got, "rb") as f:
+        assert f.read() == payload
+    os.remove(got)
+    assert C.MAX_FILE_BYTES == C.MAX_UPLOAD_BYTES == 100 * 1024 ** 3
+    assert C.size_text(100 * 1024 ** 3) == "100.0 GB"
+
+
+def test_16c_student_without_space_refuses(room, monkeypatch):
+    monkeypatch.setattr(C, "free_bytes", lambda folder: 10 * 1024 * 1024)
+    before = set(os.listdir(room.sw.files_dir()))
+    job = room.tw.server.send_file([room.seat], "too_big.bin", os.urandom(C.FILE_CHUNK * 2))
+    assert pump(lambda: not room.seat.files)
+    assert job.f is None
+    assert not room.sw.recv
+    assert set(os.listdir(room.sw.files_dir())) == before
 
 
 def test_17_quick_poll(room):

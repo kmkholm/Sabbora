@@ -106,6 +106,12 @@ def _place_fullscreen(widget, screen):
     widget.showFullScreen()
 
 
+def follow_rect(avail):
+    """Right 42% of the work area (taskbar excluded) for the follow-along panel."""
+    w = max(480, int(avail.width() * 0.42))
+    return QRect(avail.right() - w + 1, avail.top() + 30, w, avail.height() - 30)
+
+
 class BroadcastViewer(QWidget):
     def __init__(self):
         super().__init__(None)
@@ -114,6 +120,7 @@ class BroadcastViewer(QWidget):
         self.active = False
         self.mode = "window"
         self._sized = False
+        self._docked = False
 
     def start(self, mode):
         self.active = True
@@ -121,6 +128,14 @@ class BroadcastViewer(QWidget):
         if mode == "full":
             self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
             _place_fullscreen(self, QApplication.primaryScreen())
+        elif mode == "follow":
+            # Side panel that stays above the student's own programs, so the student
+            # can watch the teacher and repeat each step at the same time.
+            self.setWindowFlags(Qt.Window | Qt.WindowStaysOnTopHint)
+            if not self._docked:
+                self.setGeometry(follow_rect(QApplication.primaryScreen().availableGeometry()))
+                self._docked = True
+            self.showNormal()
         else:
             self.setWindowFlags(Qt.Window)
             if not self._sized:
@@ -133,6 +148,7 @@ class BroadcastViewer(QWidget):
     def stop(self):
         self.active = False
         self.pm = None
+        self._docked = False
         self.hide()
 
     def show_jpeg(self, data):
@@ -160,14 +176,14 @@ class BroadcastViewer(QWidget):
             self.hide()
 
     def keyPressEvent(self, e):
-        if self.mode == "window" and e.key() in (Qt.Key_F11, Qt.Key_Escape):
+        if self.mode in ("window", "follow") and e.key() in (Qt.Key_F11, Qt.Key_Escape):
             if self.isFullScreen() or e.key() == Qt.Key_Escape:
                 self.showNormal()
             else:
                 self.showFullScreen()
 
     def mouseDoubleClickEvent(self, _e):
-        if self.mode == "window":
+        if self.mode in ("window", "follow"):
             self.showNormal() if self.isFullScreen() else self.showFullScreen()
 
 
@@ -778,8 +794,13 @@ class StudentApp(QWidget):
         self.lbl_state.setText(C.L("⏸ أغلق المحاضر الجلسة — سيُعاد الاتصال تلقائيًا عند فتحها.", "⏸ The teacher closed the session — you will reconnect automatically when it reopens."))
 
     def _m_bstart(self, m):
-        self.viewer.start("full" if m.get("mode") == "full" else "window")
-        self.btn_show.setEnabled(self.viewer.mode == "window")
+        mode = m.get("mode")
+        self.viewer.start(mode if mode in ("full", "follow") else "window")
+        self.btn_show.setEnabled(self.viewer.mode != "full")
+        if self.viewer.mode == "follow":
+            self.notify(C.L("طبّق مع المحاضر", "Follow along"),
+                        C.L("شاشة المحاضر في لوحة جانبية — افتح البرامج وطبّق الخطوات على جهازك.",
+                            "The teacher's screen is in a side panel — open programs and repeat the steps on your PC."))
         self._update_blocking()
         self.send({"t": "status", "watching": True})
 
@@ -926,7 +947,7 @@ class StudentApp(QWidget):
             return
         size = os.path.getsize(path)
         if size > C.MAX_UPLOAD_BYTES:
-            self.popup(C.L("ملف كبير", "File too large"), C.L("الحد الأقصى للتسليم 200 ميغابايت.", "The submission limit is 200 MB."))
+            self.popup(C.L("ملف كبير", "File too large"), C.L("الحد الأقصى للتسليم 100 غيغابايت.", "The submission limit is 100 GB."))
             return
         try:
             f = open(path, "rb")
@@ -1032,12 +1053,25 @@ class StudentApp(QWidget):
         except (KeyError, TypeError, ValueError):
             return
         name = C.safe_filename(str(m.get("name", "file")))
+        try:
+            size = int(m.get("size", 0))
+            chunks = int(m.get("chunks", 0))
+        except (TypeError, ValueError):
+            size, chunks = 0, 0
+        free = C.free_bytes(self.files_dir())
+        if free is not None and size > free - 256 * 1024 * 1024:
+            self.send({"t": "file_fail", "fid": fid, "name": name, "reason": "space"})
+            self.popup(C.L("لا توجد مساحة كافية", "Not enough disk space"),
+                       C.L(f"أرسل المحاضر «{name}» ({C.size_text(size)}) ولا توجد مساحة كافية على جهازك ({C.size_text(free)} متاحة).",
+                           f"The teacher sent «{name}» ({C.size_text(size)}) but this PC has only {C.size_text(free)} free."))
+            return
         path = C.unique_path(self.files_dir(), name)
         try:
             f = open(path, "wb")
         except OSError:
+            self.send({"t": "file_fail", "fid": fid, "name": name, "reason": "open"})
             return
-        self.recv[fid] = {"f": f, "path": path, "name": name, "n": 0}
+        self.recv[fid] = {"f": f, "path": path, "name": name, "n": 0, "chunks": chunks, "pct": -1}
         self.notify(C.L("استلام ملف", "Receiving file"), C.L(f"يرسل المحاضر الملف «{name}»...", f"The teacher is sending «{name}»..."))
 
     def _file_chunk(self, body):
@@ -1051,6 +1085,11 @@ class StudentApp(QWidget):
         rec["f"].write(data)
         rec["n"] += 1
         self.send({"t": "file_ack", "fid": fid, "n": rec["n"]})
+        if rec.get("chunks", 0) > 8:
+            pct = 100 * rec["n"] // rec["chunks"]
+            if pct != rec["pct"]:
+                rec["pct"] = pct
+                self.lbl_up.setText(C.L(f"📥 استلام «{rec['name']}» من المحاضر: {pct}%", f"📥 Receiving «{rec['name']}» from the teacher: {pct}%"))
 
     def _m_file_end(self, m):
         rec = self.recv.pop(int(m.get("fid", -1)), None)
@@ -1058,6 +1097,8 @@ class StudentApp(QWidget):
             return
         rec["f"].close()
         self.send({"t": "file_ok", "name": rec["name"]})
+        if rec.get("pct", -1) >= 0:
+            self.lbl_up.setText(C.L(f"✅ استُلم «{rec['name']}»", f"✅ «{rec['name']}» received"))
         self.notify(C.L("✅ تم استلام ملف", "✅ File received"), C.L(f"«{rec['name']}» في مجلد المستندات/Sabbora Files", f"«{rec['name']}» in Documents/Sabbora Files"))
 
     # ------------------------------------------------------ lock / blocking

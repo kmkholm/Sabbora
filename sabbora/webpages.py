@@ -114,7 +114,7 @@ const TXT = {
   collectH:"طلب تسليم",collectP:"يطلب المحاضر تسليم:",chooseFile:"📤 اختيار ملف",takePhoto:"📷 تصوير",
   clipH:"نص من المحاضر",copy:"نسخ",copied:"تم النسخ",uploading:"جارٍ التسليم",uploaded:"✅ تم التسليم:",rejected:"❌ لم يُقبل الملف",
   fileFrom:"ملف من المحاضر:",linkH:"رابط من المحاضر",open:"فتح",kicked:"أنهى المحاضر اتصالك.",bye:"أغلق المحاضر الجلسة — سيعاد الاتصال تلقائيًا.",
-  tooBig:"الحد الأقصى 200 ميغابايت.",lang:"English"},
+  tooBig:"الحد الأقصى 100 غيغابايت.",lang:"English"},
  en:{title:"Sabbora",sub:"Student — in the browser",joinH:"Join the lecture",joinP:"Type your name and the class code shown on the teacher's screen.",
   name:"Your name",code:"Class code",join:"Join",visible:"",wait:"Waiting for the teacher to share the screen…",hand:"Raise hand",handDown:"Lower hand",
   ask:"Ask",submit:"Submit file",photo:"Photo",full:"Full screen",locked:"Screen locked by the teacher",needName:"Type your name first.",
@@ -125,7 +125,7 @@ const TXT = {
   collectH:"Assignment request",collectP:"The teacher asks you to submit:",chooseFile:"📤 Choose file",takePhoto:"📷 Take photo",
   clipH:"Text from the teacher",copy:"Copy",copied:"Copied",uploading:"Submitting",uploaded:"✅ Submitted:",rejected:"❌ File not accepted",
   fileFrom:"File from the teacher:",linkH:"Link from the teacher",open:"Open",kicked:"The teacher disconnected you.",bye:"The teacher closed the session — reconnecting automatically.",
-  tooBig:"The limit is 200 MB.",lang:"العربية"}};
+  tooBig:"The limit is 100 GB.",lang:"العربية"}};
 const $ = id => document.getElementById(id);
 function store(k, v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){ return null; } }
 let LANG = store("sb_lang") || ((navigator.language||"").toLowerCase().startsWith("ar") ? "ar" : "%%LANG%%");
@@ -217,7 +217,7 @@ function fileDone(fid){
 let upId = 0; const ups = {};
 function submit(file){
   if(!welcomed || !file) return;
-  if(file.size > 200 * 1024 * 1024){ toast(t("tooBig")); return; }
+  if(file.size > 100 * 1024 * 1024 * 1024){ toast(t("tooBig")); return; }
   const fid = ++upId, CH = 262144, chunks = Math.ceil(file.size / CH);
   ups[fid] = {file:file, chunks:chunks, next:0, acked:0, sending:false};
   send({t:"up_begin", fid:fid, name:file.name || ("photo-" + Date.now() + ".jpg"), size:file.size, chunks:chunks});

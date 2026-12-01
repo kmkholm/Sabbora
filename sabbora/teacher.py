@@ -7,6 +7,7 @@ quick polls, take attendance and power the lab on or off.
 import argparse
 import csv
 import datetime
+import io
 import json
 import os
 import random
@@ -172,11 +173,32 @@ class Seat:
 
 
 class FileJob:
-    def __init__(self, fid, name, data):
+    """A file being sent to one or more students.
+
+    `src` is a path (read chunk by chunk from disk, so a 100 GB file never sits in
+    memory) or a bytes object (tests, small payloads)."""
+
+    def __init__(self, fid, name, src):
         self.fid = fid
         self.name = name
-        self.data = data
-        self.chunks = (len(data) + C.FILE_CHUNK - 1) // C.FILE_CHUNK
+        if isinstance(src, (bytes, bytearray)):
+            self.f = io.BytesIO(bytes(src))
+            self.size = len(src)
+        else:
+            self.f = open(src, "rb")
+            self.size = os.path.getsize(src)
+        self.chunks = (self.size + C.FILE_CHUNK - 1) // C.FILE_CHUNK
+        self.users = 0
+
+    def read(self, index):
+        self.f.seek(index * C.FILE_CHUNK)
+        return self.f.read(C.FILE_CHUNK)
+
+    def release(self):
+        self.users -= 1
+        if self.users <= 0 and self.f:
+            self.f.close()
+            self.f = None
 
 
 class ClassServer(QObject):
@@ -237,6 +259,9 @@ class ClassServer(QObject):
             except OSError:
                 pass
         st.uploads.clear()
+        for job, *_ in st.files.values():        # unfinished file sends
+            job.release()
+        st.files.clear()
         if st.role == "remote":
             if self.remotes.get(st.sid) is st:
                 del self.remotes[st.sid]
@@ -271,6 +296,14 @@ class ClassServer(QObject):
             self._push_broadcast(st)
         elif t == "file_ack":
             self._file_ack(st, msg)
+        elif t == "file_fail":
+            try:
+                rec = st.files.pop(int(msg.get("fid")), None)
+            except (TypeError, ValueError):
+                rec = None
+            if rec:
+                rec[0].release()
+            self.notice.emit(st, "file_fail", msg)
         elif t == "hand":
             st.hand = bool(msg.get("up"))
             self.notice.emit(st, "hand", None)
@@ -376,6 +409,11 @@ class ClassServer(QObject):
         if size > C.MAX_UPLOAD_BYTES:
             self.send(st, {"t": "up_reject", "fid": fid})
             return
+        free = C.free_bytes(self.submissions_dir(dated=False))
+        if free is not None and size > free - 256 * 1024 * 1024:
+            self.send(st, {"t": "up_reject", "fid": fid, "reason": "space"})
+            self.notice.emit(st, "upload_space", {"name": name, "size": size})
+            return
         if st.role == "remote":
             folder = os.path.join(C.data_dir(), "phone_photos")
             os.makedirs(folder, exist_ok=True)
@@ -475,12 +513,15 @@ class ClassServer(QObject):
         self._send_bin(st, self.b_latest)
 
     # ------------------------------------------------------------------ files
-    def send_file(self, seats, name, data):
+    def send_file(self, seats, name, src):
         self._fid += 1
-        job = FileJob(self._fid, name, data)
+        job = FileJob(self._fid, name, src)
+        job.users = len(seats)
+        if not seats:
+            job.release()
         for st in seats:
             st.files[job.fid] = [job, 0, 0]
-            self.send(st, {"t": "file_begin", "fid": job.fid, "name": name, "size": len(data),
+            self.send(st, {"t": "file_begin", "fid": job.fid, "name": name, "size": job.size,
                            "chunks": job.chunks})
             self._pump_file(st, job.fid)
         return job
@@ -491,13 +532,13 @@ class ClassServer(QObject):
             return
         job, nxt, acked = rec
         while nxt < job.chunks and nxt - acked < C.FILE_WINDOW:
-            chunk = job.data[nxt * C.FILE_CHUNK:(nxt + 1) * C.FILE_CHUNK]
-            self._send_bin(st, C.pack_file_chunk(fid, nxt, chunk))
+            self._send_bin(st, C.pack_file_chunk(fid, nxt, job.read(nxt)))
             nxt += 1
         rec[1] = nxt
         if acked >= job.chunks:
             self.send(st, {"t": "file_end", "fid": fid})
             del st.files[fid]
+            job.release()
 
     def _file_ack(self, st, msg):
         try:
@@ -1158,6 +1199,14 @@ class TeacherWindow(QMainWindow):
         self.cmb_mode = QComboBox()
         self.cmb_mode.addItem(C.L("ملء الشاشة — مقفل (لا يستطيع الطالب الخروج)", "Full screen — locked (students cannot leave)"), "full")
         self.cmb_mode.addItem(C.L("نافذة — يستطيع الطالب تصغيرها", "Window — students can minimise it"), "window")
+        self.cmb_mode.addItem(C.L("تطبيق مع المحاضر — نافذة جانبية والطالب يشغّل برامجه", "Follow along — side panel, students use their own PC"), "follow")
+        self.cmb_mode.setToolTip(C.L(
+            "ملء الشاشة: الطالب يشاهد فقط ولا يستطيع استخدام جهازه.\n"
+            "نافذة: شاشة المحاضر في نافذة عادية يستطيع الطالب تصغيرها.\n"
+            "تطبيق مع المحاضر: شاشة المحاضر في لوحة جانبية فوق كل النوافذ، والطالب يفتح البرامج ويطبّق الخطوات على جهازه في الوقت نفسه.",
+            "Full screen: students only watch and cannot use their PC.\n"
+            "Window: the teacher's screen in a normal window students can minimise.\n"
+            "Follow along: the teacher's screen in an always-on-top side panel while students open programs and repeat the steps on their own PC."))
         self.cmb_mon = QComboBox()
         self.cmb_mon.setMinimumWidth(260)
         for i, m in enumerate(self.monitors):
@@ -1526,12 +1575,18 @@ class TeacherWindow(QMainWindow):
             self.show_photo(msg["path"])
             return
         elif kind == "upload":
-            kb = os.path.getsize(msg["path"]) / 1024 if os.path.exists(msg["path"]) else 0
-            self.log(C.L(f"📥 {st.name} سلّم «{msg['name']}» ({kb:.0f} KB)",
-                         f"📥 {st.name} submitted «{msg['name']}» ({kb:.0f} KB)"), st.sid)
+            size = C.size_text(os.path.getsize(msg["path"]) if os.path.exists(msg["path"]) else 0)
+            self.log(C.L(f"📥 {st.name} سلّم «{msg['name']}» ({size})",
+                         f"📥 {st.name} submitted «{msg['name']}» ({size})"), st.sid)
             QApplication.alert(self)
         elif kind == "file_ok":
             self.log(C.L(f"📁 {st.name} استلم الملف «{msg.get('name', '')}»", f"📁 {st.name} received «{msg.get('name', '')}»"))
+        elif kind == "file_fail":
+            self.log(C.L(f"⚠️ {st.name} لم يستلم «{msg.get('name', '')}» — لا توجد مساحة كافية على جهازه",
+                         f"⚠️ {st.name} could not receive «{msg.get('name', '')}» — not enough free space on that PC"), st.sid)
+        elif kind == "upload_space":
+            self.log(C.L(f"⚠️ رُفض تسليم «{msg.get('name', '')}» من {st.name} ({C.size_text(msg.get('size', 0))}) — لا توجد مساحة كافية على جهازك",
+                         f"⚠️ Refused «{msg.get('name', '')}» from {st.name} ({C.size_text(msg.get('size', 0))}) — not enough free space on your PC"), st.sid)
         if tile:
             tile.refresh()
 
@@ -1848,13 +1903,23 @@ class TeacherWindow(QMainWindow):
             return
         size = os.path.getsize(path)
         if size > C.MAX_FILE_BYTES:
-            QMessageBox.warning(self, C.L("ملف كبير", "File too large"), C.L("الحد الأقصى لحجم الملف 512 ميغابايت.", "The maximum file size is 512 MB."))
+            QMessageBox.warning(self, C.L("ملف كبير", "File too large"), C.L("الحد الأقصى لحجم الملف 100 غيغابايت.", "The maximum file size is 100 GB."))
             return
-        with open(path, "rb") as f:
-            data = f.read()
         name = os.path.basename(path)
-        self.server.send_file(seats, name, data)
-        self.log(C.L(f"📁 إرسال «{name}» ({size / 1e6:.1f} MB) إلى {len(seats)} طالب — يُحفظ في «المستندات/Sabbora Files»", f"📁 Sending «{name}» ({size / 1e6:.1f} MB) to {len(seats)} student(s) — saved in «Documents/Sabbora Files»"))
+        if size > C.MAX_WEB_FILE_BYTES:
+            skipped = [st for st in seats if st.kind == "web"]
+            seats = [st for st in seats if st.kind != "web"]
+            if skipped:
+                self.log(C.L(f"📱 لم يُرسل «{name}» إلى {len(skipped)} هاتف/متصفح (الحد عليها 2 غيغابايت)",
+                             f"📱 «{name}» not sent to {len(skipped)} phone(s)/browser(s) (their limit is 2 GB)"))
+            if not seats:
+                return
+        try:
+            self.server.send_file(seats, name, path)
+        except OSError as e:
+            QMessageBox.warning(self, C.L("تعذّر فتح الملف", "Cannot open the file"), str(e))
+            return
+        self.log(C.L(f"📁 إرسال «{name}» ({C.size_text(size)}) إلى {len(seats)} طالب — يُحفظ في «المستندات/Sabbora Files»", f"📁 Sending «{name}» ({C.size_text(size)}) to {len(seats)} student(s) — saved in «Documents/Sabbora Files»"))
 
     def do_poll(self):
         seats = self.all_seats()

@@ -12,13 +12,14 @@ import re
 import struct
 import subprocess
 import sys
+import shutil
 import traceback
 
 from PIL import Image, ImageDraw, ImageGrab
 
 APP_NAME = "Sabbora"
 APP_NAME_AR = "سبّورة"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 AUTHOR_EN = "Dr. Mohammed Tawfik"
 AUTHOR_AR = "د. محمد توفيق"
 AUTHOR_EMAIL = "kmkhol01@gmail.com"
@@ -35,10 +36,29 @@ B_THUMB = 0x10             # student -> teacher : thumbnail (JPEG)
 B_FRAME = 0x11             # student -> teacher : live high-resolution frame (JPEG)
 B_UPLOAD = 0x12            # student -> teacher : assignment chunk (fid, index, data)
 
-FILE_CHUNK = 256 * 1024
-FILE_WINDOW = 8            # chunks in flight per student
-MAX_FILE_BYTES = 512 * 1024 * 1024
-MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+FILE_CHUNK = 1024 * 1024
+FILE_WINDOW = 16           # chunks in flight per student
+GB = 1024 ** 3
+MAX_FILE_BYTES = 100 * GB  # teacher -> students (streamed from disk, never held in memory)
+MAX_UPLOAD_BYTES = 100 * GB  # student -> teacher submissions
+MAX_WEB_FILE_BYTES = 2 * GB  # phones/browsers keep a received file in memory
+
+
+def size_text(n):
+    """Human-readable size: 812 KB, 37.4 MB, 12.6 GB."""
+    n = float(n)
+    if n >= GB:
+        return f"{n / GB:.1f} GB"
+    if n >= 1024 ** 2:
+        return f"{n / 1024 ** 2:.1f} MB"
+    return f"{n / 1024:.0f} KB"
+
+
+def free_bytes(folder):
+    try:
+        return shutil.disk_usage(folder).free
+    except OSError:
+        return None
 
 IS_WIN = sys.platform.startswith("win")
 

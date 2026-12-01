@@ -6,7 +6,7 @@
 
 **Classroom screen sharing and control for computer labs: share your screen or just your PowerPoint, watch every student, lock, message, send files, collect assignments. Students can also join from any phone browser by scanning a QR code, and your own phone becomes a slide remote. Arabic and English, offline, zero setup.**
 
-[Download v1.3](https://github.com/kmkholm/Sabbora/releases/latest) · [العربية](#العربية) · MIT licence
+[Download v1.4](https://github.com/kmkholm/Sabbora/releases/latest) · [العربية](#العربية) · MIT licence
 
 <img src="docs/screenshots/teacher_en_modern.png" alt="Sabbora teacher console" width="900">
 
@@ -25,11 +25,11 @@ Lab tools such as Veyon are powerful, but you have to set them up first: key pai
 | Area | What you get |
 |---|---|
 | **Phones** | Students join from **any phone or browser** by scanning a QR code: no app, Android, iPhone, tablets and Chromebooks. They see the lecture, raise a hand, ask, vote, see the timer, and submit files or camera photos. **Your phone becomes a remote** (private PIN): next/previous slide, black screen, start/stop sharing, lock, timer, random pick, live hands and questions, and **take a photo and show it to the class** like a document camera |
-| **Share** | **Whole screen**, **one window** (students see only that window even when others cover it), or **PowerPoint auto-follow**: the slide show while it runs (F5), otherwise the PowerPoint window. Locked full-screen or windowed mode, freeze, laser pointer, 5 quality presets, multi-monitor, a console hidden from the broadcast, and a floating control bar |
+| **Share** | **Whole screen**, **one window** (students see only that window even when others cover it), or **PowerPoint auto-follow**: the slide show while it runs (F5), otherwise the PowerPoint window. Three viewing modes: locked full screen (students only watch), a window, or **follow along** (your screen in a side panel that stays on top while students open the same programs and repeat each step on their own PC), freeze, laser pointer, 5 quality presets, multi-monitor, a console hidden from the broadcast, and a floating control bar |
 | **Watch** | Live thumbnails of every student, plus the program each student is using right now. Double-click for a high-resolution live view and **remote control** (mouse and keyboard). Show one student's screen to the whole class |
-| **Control** | Lock screens (keyboard blocked), message, open website, run program, close program, send files (up to 512 MB), shut down / restart / log off, Wake-on-LAN, disconnect |
+| **Control** | Lock screens (keyboard blocked), message, open website, run program, close program, send files (up to 100 GB, streamed from disk; students' free space is checked first), shut down / restart / log off, Wake-on-LAN, disconnect |
 | **Teach** | Pen and highlighter over any program (students see the ink), white/green whiteboard, countdown timer on student PCs, random student picker, quick polls with live results, text to the students' clipboard |
-| **Collect** | "Collect assignment": students submit files, which are saved per course and date. Raised hands and student questions appear live |
+| **Collect** | "Collect assignment": students submit files (up to 100 GB), which are saved per course and date. Raised hands and student questions appear live |
 | **Admin** | Attendance CSV with minutes present, snapshots of all screens, a saved room roster, auto-reconnect, lab autostart (`--auto`) and `--selftest` |
 | **Look** | Material Design icons and three themes: Modern, Classic green and Dark |
 
@@ -106,12 +106,12 @@ The project is about 5,900 lines (Python plus two built-in web pages): PyQt5, Qt
   - ويصبح هاتفك جهاز تحكم: يقلّب الشرائح ويتحكم بالبث والقفل والمؤقت.
   - ومنه «صوّر واعرض على الصف»، فتظهر الصورة على كل الأجهزة.
 - **البث:** يمكنك بث الشاشة كاملة، أو نافذة واحدة، أو PowerPoint تلقائيًا.
-  - يمكن أن يكون البث بملء الشاشة مقفلًا أو في نافذة.
+  - طريقة العرض عند الطالب: ملء الشاشة مقفلًا (يشاهد فقط)، أو نافذة، أو «تطبيق مع المحاضر»: شاشتك في لوحة جانبية فوق كل النوافذ، والطالب يفتح البرامج ويطبّق الخطوات على جهازه في الوقت نفسه.
   - تتوفر أيضًا خيارات تجميد الصورة، ومؤشر ليزر، وخمسة مستويات للجودة.
 - **المراقبة:** صورة حية لكل طالب مع اسم البرنامج المفتوح عنده.
   - تشاهد أي طالب بدقة عالية وتتحكم بجهازه عن بعد.
   - تستطيع عرض شاشة أي طالب على الصف كله.
-- **التحكم:** القفل، والرسائل، وفتح المواقع، وتشغيل البرامج وإغلاقها، وإرسال الملفات، والطاقة، وتشغيل الأجهزة عن بعد (Wake-on-LAN).
+- **التحكم:** القفل، والرسائل، وفتح المواقع، وتشغيل البرامج وإغلاقها، وإرسال الملفات حتى 100 غيغابايت، والطاقة، وتشغيل الأجهزة عن بعد (Wake-on-LAN).
 - **أدوات الشرح:** قلم وتظليل فوق أي برنامج، وسبورة بيضاء أو خضراء، ومؤقت تنازلي، واختيار طالب عشوائي، وتصويت سريع، وإرسال نص إلى حافظة الطلاب.
 - **الواجبات:** «طلب تسليم واجب»، وتُحفظ التسليمات حسب المقرر والتاريخ. ويستطيع الطلاب رفع أيديهم وإرسال أسئلة.
 - **الإدارة:** كشف حضور CSV فيه مدة الحضور، ولقطات لكل الشاشات، وعودة تلقائية للاتصال، وتشغيل تلقائي في المختبر.
